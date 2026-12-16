@@ -1,0 +1,53 @@
+# Builds the platform-java plugin gem on every push to and pull request
+# against main. This is a JRuby Logstash plugin (the gemspec sets
+# spec.platform = 'java'), so the job runs under JRuby: MRI cannot resolve
+# the java-platform logstash-core gem during bundle install. `rake build`
+# first vendors the required JARs (the Rakefile wires build -> install_jars,
+# which downloads them through jar-dependencies/Maven and needs a JDK), then
+# packages pkg/logstash-input-kinesis-<version>-java.gem, which the job
+# uploads as a workflow artifact.
+
+name: Build Gem
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # jar-dependencies vendors the JARs by shelling out to Maven, which
+      # needs a JDK on PATH/JAVA_HOME.
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # bundler-cache: true runs `bundle install` (the repo has a Gemfile)
+      # with dependency caching enabled.
+      - name: Set up JRuby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: jruby
+          bundler-cache: true
+
+      - name: Build the gem (vendor JARs, then package)
+        run: bundle exec rake build
+
+      - name: Upload gem artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: logstash-input-kinesis-gem
+          path: pkg/*.gem
+          if-no-files-found: error
